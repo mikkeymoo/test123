@@ -6,11 +6,12 @@ A neon 3D swarm-survivor game for your phone. You fly a ship over a glowing grid
 
 ## How to play
 
-- **Drag** anywhere to fly. The ship follows your thumb's motion, so your finger never covers it.
+- **Touch and slide** anywhere to fly. A floating joystick appears under your thumb; hold it to keep flying. Prefer moving the ship with your finger's motion? Pick **Drag** in Settings (with a sensitivity slider).
 - Weapons **fire on their own**.
 - **Double-tap** (or the DASH button) to burst forward with a moment of invulnerability.
 - Kills charge the **BOMB**. Tap it to wipe the screen.
-- Grab **XP gems** to level up, then pick 1 of 3 upgrades.
+- Grab **XP gems** to level up, then pick 1 of 3 upgrades. You start with 2 rerolls, and each boss gives 1 more plus a free upgrade.
+- Once your build is maxed, **Power Core** cards add damage (up to 15 stacks).
 - Max a weapon to level 5 and own its paired passive to **evolve** it.
 - Bosses arrive at minutes 3, 6, 9, 12 and 15. Beat The Queen to win, then keep going in endless mode.
 
@@ -23,6 +24,8 @@ A neon 3D swarm-survivor game for your phone. You fly a ship over a glowing grid
 | Plasma Nova | Magnet | Singularity |
 
 Ships unlock as you play: Striker (survive 5 minutes), Warden (2,000 lifetime kills), Tempest (beat the Coil Serpent), Phantom (beat The Queen). Beating The Queen also unlocks Hard mode.
+
+A red arrow at the screen edge points to an off-screen boss. Bosses left alive for 80 seconds enrage and attack faster. The screen edge pulses red when you are down to 1 life. Settings include left-handed buttons.
 
 Your best score, unlocks and settings stay on your phone. If you leave mid-run, the game saves every 20 seconds and offers **Continue** on the menu.
 
@@ -63,6 +66,8 @@ Add `?debug=` with comma-separated flags to the URL:
 | `bomb` | Start with a full bomb |
 | `fast` | Run game time 3x faster |
 | `hifx` | Turn off the automatic graphics downgrade |
+| `bot` | Autopilot plays the game in real time |
+| `sim` | Autopilot plus fast-forward simulation (24 steps per frame) for balance testing; samples land in `window.__hb.botLog` |
 
 ## Project layout
 
@@ -84,4 +89,5 @@ src/save.js         localStorage save data and unlocks
 src/collide.js      spatial grid for collisions
 src/pool.js         instanced mesh pools
 src/data/ships.js   ship definitions
+src/debug.js        autopilot and fast simulation for balance testing
 ```

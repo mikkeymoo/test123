@@ -2,7 +2,8 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    # main, plus the branch GitHub currently uses as default for this repo
+    branches: [main, claude/great-keller-roh7sa]
   workflow_dispatch:
 
 permissions:

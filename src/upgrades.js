@@ -75,11 +75,11 @@ export function computeStats() {
   const p = (id) => G.passives[id] || 0;
   const s = G.stats;
   s.speed = 9 * ship.speed * (1 + 0.07 * p('thrusters'));
-  s.dmg = ship.dmg;
+  s.dmg = ship.dmg * (1 + 0.06 * (G.power || 0));
   s.rate = 1 - 0.08 * p('overclock');
   s.area = 1 + 0.12 * p('payload');
   s.cd = ship.cd * (1 - 0.07 * p('capacitor'));
-  s.magnet = 2.8 * (1 + 0.35 * p('magnet'));
+  s.magnet = 3.4 * (1 + 0.35 * p('magnet'));
   s.xp = 1 + 0.1 * p('lucky');
   s.bombRate = 1 + 0.15 * p('lucky');
   s.dashCd = 2.6 * ship.dashCd * (1 - 0.07 * p('capacitor'));
@@ -138,6 +138,8 @@ export function rollCards(n = 3) {
     out.push(opts[i]);
     opts.splice(i, 1);
   }
+  // build complete: offer stackable power and support cards
+  if (out.length < n && (G.power || 0) < 15) out.push({ kind: 'power', id: 'power' });
   if (out.length < n) out.push({ kind: 'heal', id: 'heal' });
   if (out.length < n) out.push({ kind: 'score', id: 'score' });
   return out.map(describeCard);
@@ -152,15 +154,16 @@ function describeCard(o) {
     const d = WEAPONS[o.id];
     const w = G.weapons.find((x) => x.id === o.id);
     const lv = w ? w.level + 1 : 1;
-    return { ...o, title: d.name, tag: o.kind === 'wnew' ? 'NEW WEAPON' : `WEAPON LV ${lv}`, desc: d.desc[lv - 1], color: d.color, short: d.short };
+    return { ...o, title: d.name, tag: o.kind === 'wnew' ? 'NEW WEAPON' : `WEAPON LV ${lv}`, desc: d.desc[lv - 1], color: d.color, short: d.short, lv, max: 5 };
   }
   if (o.kind === 'pup' || o.kind === 'pnew') {
     const d = PASSIVES[o.id];
     const lv = (G.passives[o.id] || 0) + 1;
     const pairs = Object.entries(WEAPONS).find(([, w]) => w.passive === o.id);
     const hint = pairs ? ` Evolves ${pairs[1].name}.` : '';
-    return { ...o, title: d.name, tag: o.kind === 'pnew' ? 'NEW PASSIVE' : `PASSIVE LV ${lv}`, desc: d.desc + (o.kind === 'pnew' ? hint : ''), color: d.color, short: d.short };
+    return { ...o, title: d.name, tag: o.kind === 'pnew' ? 'NEW PASSIVE' : `PASSIVE LV ${lv}`, desc: d.desc + (o.kind === 'pnew' ? hint : ''), color: d.color, short: d.short, lv, max: d.max };
   }
+  if (o.kind === 'power') return { ...o, title: 'Power Core', tag: `STACKS ${G.power || 0}/15`, desc: '+6% damage for every weapon.', color: '#ff5ad1', short: 'PW' };
   if (o.kind === 'heal') return { ...o, title: 'Repair', tag: 'SUPPORT', desc: 'Restore 1 life.', color: '#ff6b85', short: '+' };
   return { ...o, title: 'Bounty', tag: 'SUPPORT', desc: '+2,500 score.', color: '#ffd34d', short: '$' };
 }
@@ -187,6 +190,9 @@ export function applyCard(card) {
         computeStats();
         G.player.lives = Math.min(G.stats.maxLives, G.player.lives + 1);
       }
+      break;
+    case 'power':
+      G.power = (G.power || 0) + 1;
       break;
     case 'heal':
       G.player.lives = Math.min(G.stats.maxLives, G.player.lives + 1);

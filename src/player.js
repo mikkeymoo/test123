@@ -158,8 +158,12 @@ export function updatePlayer(dt, dtReal) {
         input.pendZ *= 1.2 / left;
       }
     }
+    if (input.joyActive && (input.joyX || input.joyZ)) {
+      mx += input.joyX * maxStep;
+      mz += input.joyZ * maxStep;
+    }
     if (input.keyX || input.keyZ) {
-      const l = Math.hypot(input.keyX, input.keyZ);
+      const l = Math.max(1, Math.hypot(input.keyX, input.keyZ));
       mx += (input.keyX / l) * maxStep;
       mz += (input.keyZ / l) * maxStep;
     }

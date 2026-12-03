@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#04020c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="Hivebreaker: a neon 3D swarm survivor for your phone.">
+<title>Hivebreaker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="flash"></div>
+
+<!-- In-game HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <button id="btn-pause" class="icon-btn" aria-label="Pause">❚❚</button>
+    <div class="hud-center">
+      <div id="hud-time">00:00</div>
+      <div id="hud-level">LV 1</div>
+    </div>
+    <div class="hud-right">
+      <div id="hud-score">0</div>
+      <div id="hud-kills">0 kills</div>
+    </div>
+  </div>
+  <div id="xpbar"><div id="xpfill"></div></div>
+  <div class="hud-row2">
+    <div id="hud-lives"></div>
+    <div id="hud-combo"></div>
+  </div>
+  <div id="bossbar" class="hidden">
+    <div id="boss-name">BOSS</div>
+    <div class="bossbar-track"><div id="boss-fill"></div></div>
+  </div>
+  <div id="loadout"></div>
+  <button id="btn-dash" class="round-btn" aria-label="Dash"><svg viewBox="0 0 100 100"><circle class="ring-bg" cx="50" cy="50" r="44"/><circle id="dash-ring" class="ring-fg" cx="50" cy="50" r="44"/></svg><span>DASH</span></button>
+  <button id="btn-bomb" class="round-btn" aria-label="Bomb"><svg viewBox="0 0 100 100"><circle class="ring-bg" cx="50" cy="50" r="44"/><circle id="bomb-ring" class="ring-fg" cx="50" cy="50" r="44"/></svg><span>BOMB</span></button>
+</div>
+
+<div id="toasts"></div>
+
+<!-- Title menu -->
+<div id="menu" class="screen">
+  <div class="menu-inner">
+    <h1 class="logo">HIVE<span>BREAKER</span></h1>
+    <p class="tagline">Break the swarm. Survive the hive.</p>
+    <div id="ship-picker">
+      <button id="ship-prev" class="arrow" aria-label="Previous ship">‹</button>
+      <div id="ship-card"></div>
+      <button id="ship-next" class="arrow" aria-label="Next ship">›</button>
+    </div>
+    <div id="mode-picker">
+      <button data-mode="normal" class="mode-btn active">NORMAL</button>
+      <button data-mode="hard" class="mode-btn">HARD</button>
+    </div>
+    <button id="btn-continue" class="big-btn alt hidden">CONTINUE RUN</button>
+    <button id="btn-play" class="big-btn">LAUNCH</button>
+    <div id="menu-best"></div>
+    <div class="menu-row">
+      <button id="btn-help" class="small-btn">HOW TO PLAY</button>
+      <button id="btn-settings" class="small-btn">SETTINGS</button>
+    </div>
+  </div>
+</div>
+
+<!-- How to play -->
+<div id="help" class="screen hidden">
+  <div class="panel">
+    <h2>HOW TO PLAY</h2>
+    <ul class="help-list">
+      <li><b>Drag</b> anywhere to fly. Your ship follows your thumb's motion, so your finger never hides it.</li>
+      <li>Your weapons <b>fire on their own</b>.</li>
+      <li><b>Double-tap</b> or hit DASH to burst forward, invulnerable for a moment.</li>
+      <li>Kills charge your <b>BOMB</b>. Tap it to wipe the screen.</li>
+      <li>Grab <b>XP gems</b> to level up and pick upgrades.</li>
+      <li>Max a weapon and own its paired passive to <b>evolve</b> it.</li>
+      <li>Bosses arrive at 3, 6, 9, 12 and 15 minutes. Beat The Queen to win.</li>
+    </ul>
+    <div class="evo-table" id="evo-table"></div>
+    <button class="big-btn" data-close>GOT IT</button>
+  </div>
+</div>
+
+<!-- Settings -->
+<div id="settings" class="screen hidden">
+  <div class="panel">
+    <h2>SETTINGS</h2>
+    <label class="toggle"><input type="checkbox" id="set-sound"> Sound effects</label>
+    <label class="toggle"><input type="checkbox" id="set-music"> Music</label>
+    <label class="toggle"><input type="checkbox" id="set-vibe"> Vibration</label>
+    <label class="toggle"><input type="checkbox" id="set-fx"> Max graphics</label>
+    <button class="big-btn" data-close>DONE</button>
+  </div>
+</div>
+
+<!-- Level up -->
+<div id="levelup" class="screen hidden">
+  <div class="levelup-inner">
+    <h2 class="lv-title">LEVEL UP</h2>
+    <div id="cards"></div>
+  </div>
+</div>
+
+<!-- Pause -->
+<div id="pause" class="screen hidden">
+  <div class="panel">
+    <h2>PAUSED</h2>
+    <div id="pause-loadout"></div>
+    <button id="btn-resume" class="big-btn">RESUME</button>
+    <label class="toggle"><input type="checkbox" id="pause-sound"> Sound</label>
+    <label class="toggle"><input type="checkbox" id="pause-music"> Music</label>
+    <button id="btn-quit" class="big-btn alt">END RUN</button>
+  </div>
+</div>
+
+<!-- Victory -->
+<div id="victory" class="screen hidden">
+  <div class="panel">
+    <h2 class="gold">THE QUEEN HAS FALLEN</h2>
+    <p>The hive is broken. You can end the run now or keep going into endless mode, where the swarm never stops and bosses return stronger.</p>
+    <p id="victory-unlocks" class="unlock-note"></p>
+    <button id="btn-endless" class="big-btn">KEEP GOING</button>
+    <button id="btn-endrun" class="big-btn alt">END RUN</button>
+  </div>
+</div>
+
+<!-- Game over -->
+<div id="gameover" class="screen hidden">
+  <div class="panel">
+    <h2 id="go-title">SHIP DESTROYED</h2>
+    <div id="go-newbest" class="newbest hidden">NEW BEST!</div>
+    <div id="go-score" class="go-score">0</div>
+    <div id="go-stats" class="go-stats"></div>
+    <div id="go-unlocks" class="unlock-note"></div>
+    <button id="btn-again" class="big-btn">PLAY AGAIN</button>
+    <button id="btn-menu" class="big-btn alt">MENU</button>
+  </div>
+</div>
+
+<div id="rotate" class="screen">
+  <div class="panel"><div class="rotate-icon">📱</div><p>Turn your phone upright to play.</p></div>
+</div>
+
+<div id="loading" class="screen">
+  <div class="loader"><div class="logo small">HIVE<span>BREAKER</span></div><p id="loading-text">Loading…</p></div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+<script>
+  // If the game modules fail to load (offline, CDN blocked), say so instead of hanging.
+  setTimeout(function () {
+    if (!window.__hbReady) {
+      var t = document.getElementById('loading-text');
+      if (t) t.textContent = 'Still loading… check your connection and refresh.';
+    }
+  }, 12000);
+</script>
+</body>
+</html>

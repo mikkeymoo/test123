@@ -183,6 +183,8 @@ export function updateWeapons(dt) {
             G.pBullets.push({ kind: 'bolt', x: p.x, z: p.z, vx: Math.cos(a) * 26, vz: Math.sin(a) * 26, life: 0.9, dmg: LASER.dmg[L] * st.dmg, r: 0.28, pierce: LASER.pierce[L], hits: [] });
           }
         }
+        // muzzle flash
+        sparks(p.x + Math.cos(base) * 0.9, p.z + Math.sin(base) * 0.9, w.evolved ? C.lance : C.laser, 2, 4);
         sfx('shoot');
         break;
       }

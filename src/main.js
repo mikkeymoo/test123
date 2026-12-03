@@ -1,7 +1,8 @@
 // Boot, game loop and state machine.
+import * as THREE from 'three';
 import { G, resetRun, xpForLevel } from './state.js';
 import { initWorld, render, updateCamera, snapCamera, setQuality, world } from './world.js';
-import { initInput, input, clearInput } from './input.js';
+import { initInput, input, clearInput, releaseAll } from './input.js';
 import { initEffects, updateEffects, updateTimeScale, resetEffects, ring, flash, shake, vibrate, trail } from './effects.js';
 import { initPlayer, createPlayer, updatePlayer, getShipMesh } from './player.js';
 import { initEnemies, updateEnemies, renderEnemies, compactEnemies, clearSwarm, spawnEnemy, damage } from './enemies.js';
@@ -13,6 +14,7 @@ import { initAudio, sfx, startMusic, setMusicIntensity, applySettings, suspendAu
 import { saveData, persist, getRunSnapshot, setRunSnapshot, checkUnlocks } from './save.js';
 import { shipById, SHIPS } from './data/ships.js';
 import * as ui from './ui.js';
+import { botSteer, botPick, botSample, botLog } from './debug.js';
 
 const canvas = document.getElementById('game');
 let lastNow = performance.now();
@@ -44,10 +46,11 @@ function boot() {
   bindUI();
   if (!saveData.fx) setQuality(2);
   if (G.debug.lowfx) setQuality(3);
+  syncToggles();
   G.state = 'menu';
   showMenu();
   ui.hide('loading');
-  window.__hb = { G, saveData, startRun, spawnEnemy, endRun };
+  window.__hb = { G, saveData, startRun, spawnEnemy, endRun, botLog };
   window.__hbReady = true;
   requestAnimationFrame(frame);
 }
@@ -139,6 +142,24 @@ function bindUI() {
       syncToggles();
     });
   }
+  document.querySelectorAll('#set-control button').forEach((b) =>
+    b.addEventListener('click', () => {
+      saveData.control = b.dataset.val;
+      persist();
+      syncToggles();
+      sfx('click');
+    })
+  );
+  document.getElementById('set-sens').addEventListener('input', (e) => {
+    saveData.sens = +e.target.value;
+    persist();
+    syncToggles();
+  });
+  document.getElementById('set-lefty').addEventListener('change', (e) => {
+    saveData.lefty = e.target.checked;
+    persist();
+    syncToggles();
+  });
   on('btn-pause', () => pauseGame());
   on('btn-resume', () => resumeGame());
   on('btn-quit', () => {
@@ -147,6 +168,9 @@ function bindUI() {
   });
   on('btn-again', () => startRun());
   on('btn-menu', () => showMenu());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && ['playing', 'paused', 'levelup'].includes(G.state)) requestWakeLock();
+  });
   on('btn-endless', () => {
     G.endless = true;
     ui.hide('victory');
@@ -185,11 +209,21 @@ function syncToggles() {
   for (const [id, key] of [['set-sound', 'sound'], ['set-music', 'music'], ['set-vibe', 'vibe'], ['set-fx', 'fx'], ['pause-sound', 'sound'], ['pause-music', 'music']]) {
     document.getElementById(id).checked = !!saveData[key];
   }
+  document.querySelectorAll('#set-control button').forEach((b) => b.classList.toggle('active', b.dataset.val === saveData.control));
+  document.getElementById('control-help').textContent = saveData.control === 'joystick'
+    ? 'A joystick appears wherever you touch. Slide to steer, hold to keep flying.'
+    : 'The ship copies your finger\'s motion. Precise, but you keep your finger moving.';
+  document.getElementById('sens-row').classList.toggle('hidden', saveData.control !== 'drag');
+  document.getElementById('set-sens').value = saveData.sens || 1;
+  document.getElementById('sens-val').textContent = `${(saveData.sens || 1).toFixed(1)}x`;
+  document.getElementById('set-lefty').checked = !!saveData.lefty;
+  document.body.classList.toggle('lefty', !!saveData.lefty);
 }
 
 function pauseGame() {
   if (G.state !== 'playing') return;
   G.state = 'paused';
+  releaseAll();
   syncToggles();
   ui.showPause();
   saveSnapshot();
@@ -217,6 +251,7 @@ export function startRun(snap = null) {
   G.shipId = snap ? snap.ship : saveData.ship;
   G.mode = snap ? snap.mode : saveData.hard ? saveData.mode : 'normal';
   createPlayer();
+  G.player.mesh.scale.setScalar(1.35);
   computeStats();
   const ship = shipById(G.shipId);
   if (snap) {
@@ -237,9 +272,50 @@ export function startRun(snap = null) {
   G.state = 'playing';
   countdown = snap ? 3 : 0;
   countdownShown = 0;
+  requestWakeLock();
+  hintStage = saveData.tutorial ? 0 : 1;
+  hintT = 0;
+  hintMoved = 0;
+  if (hintStage) ui.showHint(saveData.control === 'joystick' ? 'Touch and hold anywhere, then slide to fly' : 'Drag anywhere to fly');
+  else ui.hideHint();
   if (snap) ui.toast('RESUMING', 'info', 1200);
   else ui.toast(`${ship.name.toUpperCase()} LAUNCHED`, 'info', 1600);
   lastNow = performance.now();
+}
+
+let wakeLock = null;
+async function requestWakeLock() {
+  try {
+    if (navigator.wakeLock && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => (wakeLock = null));
+    }
+  } catch { /* not allowed here */ }
+}
+function releaseWakeLock() {
+  try { wakeLock?.release(); } catch { /* ignore */ }
+  wakeLock = null;
+}
+
+// First-run hints: move, then dash.
+let hintStage = 0;
+let hintT = 0;
+let hintMoved = 0;
+function updateHint(dt) {
+  if (!hintStage) return;
+  hintT += dt;
+  const p = G.player;
+  hintMoved += Math.hypot(p.vx, p.vz) * dt;
+  if (hintStage === 1 && (hintMoved > 12 || hintT > 10)) {
+    hintStage = 2;
+    hintT = 0;
+    ui.showHint('Double-tap anywhere to dash through danger');
+  } else if (hintStage === 2 && (hintT > 5 || p.dashT > 0)) {
+    hintStage = 0;
+    ui.hideHint();
+    saveData.tutorial = true;
+    persist();
+  }
 }
 
 function applySnapshot(s) {
@@ -257,6 +333,8 @@ function applySnapshot(s) {
   G.bomb = s.bomb || 0;
   G.bestCombo = s.bestCombo || 0;
   G.runUnlocks = s.runUnlocks || [];
+  G.rerolls = s.rerolls ?? 2;
+  G.power = s.power || 0;
   computeStats();
   G.player.lives = Math.min(G.stats.maxLives, s.lives);
   G.player.invuln = 4;
@@ -283,6 +361,8 @@ function saveSnapshot() {
     bomb: G.bomb,
     bestCombo: G.bestCombo,
     runUnlocks: G.runUnlocks,
+    rerolls: G.rerolls,
+    power: G.power,
   });
   persist();
 }
@@ -332,6 +412,9 @@ function endRun(victory) {
   for (const s of fresh) if (!G.runUnlocks.includes(s.name)) G.runUnlocks.push(s.name);
   persist();
   setMusicIntensity(0.05);
+  releaseWakeLock();
+  ui.hideHint();
+  ui.updateBossArrow(null);
   ui.hide('hud');
   ui.showGameOver({ victory: victory || G.bossesDefeated >= 5, newBest });
   if (newBest) sfx('unlock');
@@ -380,7 +463,7 @@ function openLevelUp() {
       G.state = 'playing';
       lastNow = performance.now();
     }
-  });
+  }, () => rollCards(3));
 }
 
 // ---------- main loop ----------
@@ -412,7 +495,16 @@ function frame(now) {
     }
   }
 
-  if (G.state === 'playing' && dt > 0) {
+  if (G.state === 'playing' && G.debug.sim && countdown <= 0) {
+    // fixed-step fast simulation for balance testing
+    for (let i = 0; i < 24 && G.state === 'playing'; i++) {
+      botSteer();
+      step(1 / 60, 1 / 60);
+      updateEffects(1 / 60);
+    }
+    dt = 0;
+  } else if (G.state === 'playing' && dt > 0) {
+    if (G.debug.bot) botSteer();
     const t0 = performance.now();
     step(dt, dtReal);
     G.stepMs = (G.stepMs || 0) * 0.95 + (performance.now() - t0) * 0.05;
@@ -440,12 +532,38 @@ function frame(now) {
   if (G.player) updateCamera(dtReal, G.player.x, G.player.z, G.player.vx, G.player.vz);
   renderEnemies();
   renderWeapons();
-  if (G.state !== 'gameover') ui.updateHUD();
+  if (hintStage) document.getElementById('hint').classList.toggle('hidden', G.state !== 'playing');
+  if (G.state !== 'gameover') {
+    ui.updateHUD();
+    updateBossArrow();
+  }
   render(dtReal);
+}
+
+const _v = new THREE.Vector3();
+function updateBossArrow() {
+  const b = G.boss;
+  if (!b || G.state !== 'playing') return ui.updateBossArrow(null);
+  _v.set(b.x, 1, b.z).project(world.camera);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (Math.abs(_v.x) < 0.95 && Math.abs(_v.y) < 0.9 && _v.z < 1) return ui.updateBossArrow(null);
+  // direction from the screen center, clamped to an inset rectangle
+  let dx = _v.x;
+  let dy = -_v.y;
+  if (_v.z > 1) {
+    dx = -dx;
+    dy = -dy;
+  }
+  const k = 1 / Math.max(Math.abs(dx) / 0.86, Math.abs(dy) / 0.72, 0.0001);
+  const sx = w / 2 + dx * k * (w / 2);
+  const sy = h / 2 + dy * k * (h / 2);
+  ui.updateBossArrow({ x: sx, y: sy, angle: Math.atan2(dy * h, dx * w) + Math.PI / 2 });
 }
 
 function step(dt, dtReal) {
   G.t += dt;
+  updateHint(dtReal);
   updateDirector(dt);
   updateBoss(dt);
   updatePlayer(dt, dtReal);
@@ -498,18 +616,41 @@ function step(dt, dtReal) {
       return;
     }
   }
-  if (G.pendingLevels > 0) openLevelUp();
+  if (G.debug.bot || G.debug.sim) {
+    while (G.pendingLevels > 0) {
+      G.pendingLevels--;
+      botPick();
+    }
+    G.botSampleT = (G.botSampleT || 0) + dt;
+    if (G.botSampleT >= 30) {
+      G.botSampleT = 0;
+      botSample();
+    }
+  } else if (G.pendingLevels > 0) openLevelUp();
 }
 
 // Menu backdrop: the selected ship spins over the grid.
+const _ray = new THREE.Raycaster();
+const _ndc = new THREE.Vector2();
+const _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _hit = new THREE.Vector3();
 function menuScene(dt) {
   const sel = ui.selectedShip ? ui.selectedShip() : SHIPS[0];
   for (const s of SHIPS) {
     const m = getShipMesh(s.id);
     m.visible = s.id === sel.id;
     if (m.visible) {
-      m.position.set(0, 1.2 + Math.sin(G.realT * 2) * 0.2, 0);
-      m.rotation.set(0.3, G.realT * 0.8, 0);
+      // place the ship where the menu's stage area sits on screen
+      const r = document.getElementById('ship-stage').getBoundingClientRect();
+      const nx = ((r.left + r.width / 2) / window.innerWidth) * 2 - 1;
+      const ny = -(((r.top + r.height / 2) / window.innerHeight) * 2 - 1);
+      _ray.setFromCamera(_ndc.set(nx, ny), world.camera);
+      _plane.constant = -1.2;
+      if (_ray.ray.intersectPlane(_plane, _hit)) m.position.set(_hit.x, 1.2 + Math.sin(G.realT * 2) * 0.15, _hit.z);
+      m.scale.setScalar(Math.max(2.2, r.height / 42));
+      m.rotation.set(0.35, G.realT * 0.8, 0);
+    } else {
+      m.scale.setScalar(1.35);
     }
   }
   updateEffects(dt);

@@ -15,6 +15,7 @@ export function initUI() {
     'toasts', 'menu', 'ship-card', 'menu-best', 'btn-continue', 'levelup', 'cards', 'pause',
     'gameover', 'go-title', 'go-score', 'go-stats', 'go-newbest', 'go-unlocks', 'victory',
     'victory-unlocks', 'loading', 'loading-text', 'help', 'settings', 'pause-loadout', 'evo-table',
+    'vignette', 'boss-arrow', 'hint', 'btn-reroll', 'pause-stats',
   ]) el[id] = $(id);
   // evolution table on the help screen
   let html = '<div class="h">Weapon</div><div class="h">+ Passive</div><div class="h">= Evolution</div>';
@@ -114,8 +115,54 @@ export function updateHUD() {
   const lk = G.weapons.map((w) => w.id + w.level + w.evolved).join() + JSON.stringify(G.passives);
   if (last.loadout !== lk) {
     last.loadout = lk;
-    el.loadout.innerHTML = loadoutHTML();
+    el.loadout.innerHTML = chipsHTML();
   }
+  // low-life warning
+  const low = p.lives === 1 && !p.dead;
+  if (last.low !== low) {
+    last.low = low;
+    el.vignette.classList.toggle('on', low);
+  }
+}
+
+function pips(lv, max = 5) {
+  let h = '<span class="pips">';
+  for (let i = 0; i < max; i++) h += `<i class="pip${i < lv ? ' on' : ''}"></i>`;
+  return h + '</span>';
+}
+
+function chipsHTML() {
+  let h = '';
+  for (const w of G.weapons) {
+    const d = WEAPONS[w.id];
+    h += w.evolved
+      ? `<div class="chip evo" style="--c:#ffd34d">★ ${d.short}</div>`
+      : `<div class="chip" style="--c:${d.color}">${d.short}${pips(w.level)}</div>`;
+  }
+  for (const [id, lv] of Object.entries(G.passives)) {
+    const d = PASSIVES[id];
+    h += `<div class="chip" style="--c:${d.color}">${d.short}${pips(lv, d.max)}</div>`;
+  }
+  return h;
+}
+
+// Arrow at the screen edge pointing to an off-screen boss.
+export function updateBossArrow(screen) {
+  const a = el['boss-arrow'];
+  if (!screen) {
+    if (!a.classList.contains('hidden')) a.classList.add('hidden');
+    return;
+  }
+  a.classList.remove('hidden');
+  a.style.transform = `translate(${screen.x}px, ${screen.y}px) rotate(${screen.angle}rad)`;
+}
+
+export function showHint(text) {
+  $('hint-text').textContent = text;
+  el.hint.classList.remove('hidden');
+}
+export function hideHint() {
+  el.hint.classList.add('hidden');
 }
 
 function loadoutHTML() {
@@ -137,7 +184,15 @@ export function resetHUDCache() {
 }
 
 // ---------- level up ----------
-export function showLevelUp(cards, onPick) {
+export function showLevelUp(cards, onPick, reroll = null) {
+  const rb = el['btn-reroll'];
+  rb.textContent = `REROLL (${G.rerolls})`;
+  rb.disabled = G.rerolls <= 0;
+  rb.onclick = () => {
+    if (G.rerolls <= 0 || !reroll) return;
+    G.rerolls--;
+    showLevelUp(reroll(), onPick, reroll);
+  };
   const box = el.cards;
   box.innerHTML = '';
   let picked = false;
@@ -145,7 +200,8 @@ export function showLevelUp(cards, onPick) {
     const b = document.createElement('button');
     b.className = `card${c.kind === 'evo' ? ' evo' : ''}`;
     b.style.setProperty('--c', c.color);
-    b.innerHTML = `<div class="card-icon">${c.short}</div><div class="card-body"><div class="card-tag">${c.tag}</div><div class="card-title">${c.title}</div><div class="card-desc">${c.desc}</div></div>`;
+    const lvl = c.lv ? pips(c.lv, c.max || 5) : '';
+    b.innerHTML = `<div class="card-icon">${c.short}</div><div class="card-body"><div class="card-tag">${c.tag} ${lvl}</div><div class="card-title">${c.title}</div><div class="card-desc">${c.desc}</div></div>`;
     b.addEventListener('click', () => {
       if (picked) return;
       picked = true;
@@ -219,6 +275,9 @@ export function showGameOver({ victory, newBest }) {
 }
 
 export function showPause() {
+  el['pause-stats'].innerHTML =
+    `<span>Time</span><b>${fmtTime(G.t)}</b><span>Score</span><b>${fmt(G.score)}</b>` +
+    `<span>Kills</span><b>${fmt(G.kills)}</b><span>Level</span><b>${G.level}</b>`;
   el['pause-loadout'].innerHTML = loadoutHTML();
   show('pause');
 }

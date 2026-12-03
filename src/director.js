@@ -14,15 +14,15 @@ export function difficultyAt(t, mode) {
   const m = t / 60;
   const hard = mode === 'hard';
   return {
-    rate: Math.min(30, (1.8 + m * 1.05 + m * m * 0.06) * (hard ? 1.35 : 1)),
-    hp: (1 + m * 0.22 + m * m * 0.014) * (hard ? 1.4 : 1),
+    rate: Math.min(42, (2.4 + m * 1.6 + m * m * 0.11) * (hard ? 1.3 : 1)),
+    hp: (1 + m * 0.35 + m * m * 0.035) * (hard ? 1.4 : 1),
     speed: (1 + Math.min(m * 0.03, 0.4)) * (hard ? 1.12 : 1),
     weights: {
       drone: 10,
       splitter: m > 1 ? 2.5 + m * 0.3 : 0,
       brute: m > 1.6 ? 1 + m * 0.22 : 0,
-      dasher: m > 2.5 ? 1.8 + m * 0.22 : 0,
-      spitter: m > 4 ? 1.4 + m * 0.16 : 0,
+      dasher: m > 2.5 ? 2 + m * 0.35 : 0,
+      spitter: m > 4 ? 2 + m * 0.35 : 0,
     },
   };
 }
@@ -78,11 +78,11 @@ export function updateDirector(dt) {
     dir.surgeT += SURGE_EVERY;
     if (!G.boss) {
       const m = G.t / 60;
-      const n = Math.min(70, Math.round(22 + m * 4));
+      const n = Math.min(110, Math.round(30 + m * 6));
       toast('SWARM SURGE', 'warn', 1800);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
-        spawnEnemy(m > 6 && i % 4 === 0 ? 'splitter' : 'drone', p.x + Math.cos(a) * 17, p.z + Math.sin(a) * 17, { force: true, speedMul: 1.1 });
+        spawnEnemy(m > 6 && i % 4 === 0 ? 'splitter' : m > 9 && i % 7 === 0 ? 'dasher' : 'drone', p.x + Math.cos(a) * 17, p.z + Math.sin(a) * 17, { force: true, speedMul: 1.1 });
       }
     }
   }

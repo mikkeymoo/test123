@@ -24,6 +24,9 @@
 <body>
 <canvas id="game"></canvas>
 <div id="flash"></div>
+<div id="vignette"></div>
+<div id="joy"><div id="joy-knob"></div></div>
+<div id="boss-arrow" class="hidden"><svg viewBox="0 0 40 40"><path d="M20 4 L34 34 L20 26 L6 34 Z"/></svg></div>
 
 <!-- In-game HUD -->
 <div id="hud" class="hidden">
@@ -43,11 +46,12 @@
     <div id="hud-lives"></div>
     <div id="hud-combo"></div>
   </div>
+  <div id="loadout"></div>
   <div id="bossbar" class="hidden">
     <div id="boss-name">BOSS</div>
     <div class="bossbar-track"><div id="boss-fill"></div></div>
   </div>
-  <div id="loadout"></div>
+  <div id="hint" class="hidden"><div class="hint-hand"></div><p id="hint-text">Touch and hold anywhere, then slide to fly</p></div>
   <button id="btn-dash" class="round-btn" aria-label="Dash"><svg viewBox="0 0 100 100"><circle class="ring-bg" cx="50" cy="50" r="44"/><circle id="dash-ring" class="ring-fg" cx="50" cy="50" r="44"/></svg><span>DASH</span></button>
   <button id="btn-bomb" class="round-btn" aria-label="Bomb"><svg viewBox="0 0 100 100"><circle class="ring-bg" cx="50" cy="50" r="44"/><circle id="bomb-ring" class="ring-fg" cx="50" cy="50" r="44"/></svg><span>BOMB</span></button>
 </div>
@@ -59,6 +63,7 @@
   <div class="menu-inner">
     <h1 class="logo">HIVE<span>BREAKER</span></h1>
     <p class="tagline">Break the swarm. Survive the hive.</p>
+    <div id="ship-stage"></div>
     <div id="ship-picker">
       <button id="ship-prev" class="arrow" aria-label="Previous ship">‹</button>
       <div id="ship-card"></div>
@@ -83,7 +88,7 @@
   <div class="panel">
     <h2>HOW TO PLAY</h2>
     <ul class="help-list">
-      <li><b>Drag</b> anywhere to fly. Your ship follows your thumb's motion, so your finger never hides it.</li>
+      <li><b>Touch and slide</b> anywhere to fly. A joystick appears under your thumb. Prefer moving the ship with your finger's motion? Switch to Drag in Settings.</li>
       <li>Your weapons <b>fire on their own</b>.</li>
       <li><b>Double-tap</b> or hit DASH to burst forward, invulnerable for a moment.</li>
       <li>Kills charge your <b>BOMB</b>. Tap it to wipe the screen.</li>
@@ -100,6 +105,19 @@
 <div id="settings" class="screen hidden">
   <div class="panel">
     <h2>SETTINGS</h2>
+    <div class="set-group">
+      <div class="set-label">Controls</div>
+      <div class="seg" id="set-control">
+        <button data-val="joystick">JOYSTICK</button>
+        <button data-val="drag">DRAG</button>
+      </div>
+      <p class="set-help" id="control-help"></p>
+    </div>
+    <div class="set-group" id="sens-row">
+      <div class="set-label">Drag sensitivity <span id="sens-val"></span></div>
+      <input type="range" id="set-sens" min="0.6" max="1.8" step="0.1">
+    </div>
+    <label class="toggle"><input type="checkbox" id="set-lefty"> Left-handed buttons</label>
     <label class="toggle"><input type="checkbox" id="set-sound"> Sound effects</label>
     <label class="toggle"><input type="checkbox" id="set-music"> Music</label>
     <label class="toggle"><input type="checkbox" id="set-vibe"> Vibration</label>
@@ -113,6 +131,7 @@
   <div class="levelup-inner">
     <h2 class="lv-title">LEVEL UP</h2>
     <div id="cards"></div>
+    <button id="btn-reroll" class="small-btn reroll">REROLL</button>
   </div>
 </div>
 
@@ -120,6 +139,7 @@
 <div id="pause" class="screen hidden">
   <div class="panel">
     <h2>PAUSED</h2>
+    <div id="pause-stats" class="go-stats"></div>
     <div id="pause-loadout"></div>
     <button id="btn-resume" class="big-btn">RESUME</button>
     <label class="toggle"><input type="checkbox" id="pause-sound"> Sound</label>

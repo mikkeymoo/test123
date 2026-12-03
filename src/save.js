@@ -34,6 +34,10 @@ const defaults = {
   music: true,
   vibe: true,
   fx: true,
+  control: 'joystick',
+  sens: 1,
+  lefty: false,
+  tutorial: false,
 };
 
 const loaded = readJSON(KEY) || {};

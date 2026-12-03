@@ -1,10 +1,10 @@
 // Swarm enemies, enemy shots, XP gems, pickups, damage and kills.
 import * as THREE from 'three';
-import { G } from './state.js';
+import { G, xpForLevel } from './state.js';
 import { world, spawnPoint } from './world.js';
 import { InstPool, hexToRGB } from './pool.js';
 import { grid } from './collide.js';
-import { burst, sparks, drawBeam, ring, shake, vibrate, slowmo } from './effects.js';
+import { burst, sparks, drawBeam, ring, shake, vibrate, slowmo, particle } from './effects.js';
 import { sfx } from './audio.js';
 import { hurtPlayer } from './player.js';
 import { saveData } from './save.js';
@@ -21,7 +21,7 @@ export const TYPES = {
 for (const k in TYPES) TYPES[k].rgb = hexToRGB(TYPES[k].color);
 
 const pools = {};
-let shotPool, gemPool, pickupPool;
+let shotPool, gemPool, pickupPool, glowPool;
 const GOLD = [1, 0.75, 0.2];
 
 function mat(hex, emissive) {
@@ -29,9 +29,9 @@ function mat(hex, emissive) {
   return new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: c,
-    emissiveIntensity: emissive,
-    metalness: 0.2,
-    roughness: 0.45,
+    emissiveIntensity: emissive * 0.8,
+    metalness: 0.35,
+    roughness: 0.35,
     flatShading: true,
   });
 }
@@ -49,6 +49,21 @@ export function initEnemies() {
   const add = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
   shotPool = new InstPool(s, new THREE.IcosahedronGeometry(0.32, 0), add, 400, { color: true });
   gemPool = new InstPool(s, new THREE.OctahedronGeometry(0.26, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 500, { color: true });
+  // soft neon pool of light under each object, grounds it on the grid
+  const gc = document.createElement('canvas');
+  gc.width = gc.height = 64;
+  const g2 = gc.getContext('2d');
+  const grd = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g2.fillStyle = grd;
+  g2.fillRect(0, 0, 64, 64);
+  const glowTex = new THREE.CanvasTexture(gc);
+  const glowGeo = new THREE.PlaneGeometry(1, 1);
+  glowGeo.rotateX(-Math.PI / 2);
+  glowPool = new InstPool(s, glowGeo, new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), 700, { color: true });
+  glowPool.mesh.renderOrder = -0.5;
   pickupPool = new InstPool(s, new THREE.TorusKnotGeometry(0.35, 0.12, 32, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 20, { color: true });
 }
 
@@ -78,6 +93,7 @@ export function spawnEnemy(type, x, z, opts = {}) {
     slowT: 0,
     dead: false,
     noXp: !!opts.noXp,
+    spawnT: 0.35,
   };
   G.enemies.push(e);
   return e;
@@ -115,6 +131,8 @@ export function killEnemy(e, silent = false) {
   const T = TYPES[e.type];
   const rgb = e.elite ? GOLD : T.rgb;
   burst(e.x, e.z, rgb, e.type === 'brute' || e.elite ? 22 : 10, e.type === 'brute' ? 9 : 7, e.type === 'brute' ? 1.4 : 1);
+  // bright core flash
+  particle(e.x, 0.6, e.z, 0, 0, 0, 0.12, e.r * 7, rgb[0] * 2.5 + 0.8, rgb[1] * 2.5 + 0.8, rgb[2] * 2.5 + 0.8, 0);
   if (e.elite || e.type === 'brute') ring(e.x, e.z, 3.5, 0.35, rgb);
   if (!silent) sfx('explode');
   G.kills++;
@@ -127,6 +145,7 @@ export function killEnemy(e, silent = false) {
   G.bomb = Math.min(100, G.bomb + 0.55 * G.stats.bombRate * (e.elite ? 4 : 1));
   if (!e.noXp) dropGem(e.x, e.z, T.xp * (e.elite ? 5 : 1));
   if (e.elite && Math.random() < 0.3) G.pickups.push({ kind: 'heal', x: e.x, z: e.z, t: 0 });
+  else if (G.t > 120 && Math.random() < 0.0009) G.pickups.push({ kind: 'heal', x: e.x, z: e.z, t: 0 });
   else if (Math.random() < 0.0015) G.pickups.push({ kind: 'vacuum', x: e.x, z: e.z, t: 0 });
   if (e.type === 'splitter') {
     for (let i = 0; i < 3; i++) {
@@ -241,6 +260,7 @@ export function updateEnemies(dt) {
     e.z += (e.vz + e.kz) * dt;
     e.rot += dt * TYPES[e.type].spin;
     if (e.flash > 0) e.flash -= dt;
+    if (e.spawnT > 0) e.spawnT -= dt;
 
     // relocate stragglers far behind the player
     if (dist > 55) {
@@ -300,7 +320,9 @@ export function updateEnemies(dt) {
       const dz = p.z - s.z;
       const min = s.r + p.r * 0.7;
       if (dx * dx + dz * dz < min * min) {
-        if (hurtPlayer() || p.invuln > 0) gone = true;
+        // a hit clears every enemy shot, so stop walking the emptied list
+        if (hurtPlayer()) break;
+        if (p.invuln > 0) gone = true;
       }
     }
     if (gone) {
@@ -322,13 +344,14 @@ function updateGems(dt) {
     const dx = p.x - g.x;
     const dz = p.z - g.z;
     const d = Math.hypot(dx, dz) || 0.001;
-    if (!g.pull && d < mag) g.pull = true;
+    // gems left far behind fly back so a long kite does not cost a level
+    if (!g.pull && (d < mag || d > 38)) g.pull = true;
     if (g.pull && !p.dead) {
-      const acc = 60;
+      const acc = d > 20 ? 140 : 60;
       g.vx += (dx / d) * acc * dt;
       g.vz += (dz / d) * acc * dt;
       const sp = Math.hypot(g.vx, g.vz);
-      const max = 30;
+      const max = d > 20 ? 60 : 30;
       if (sp > max) {
         g.vx *= max / sp;
         g.vz *= max / sp;
@@ -347,7 +370,7 @@ function updateGems(dt) {
     G.xp -= G.xpNext;
     G.level++;
     G.pendingLevels++;
-    G.xpNext = Math.round(7 + G.level * 4.2 + Math.pow(G.level, 1.35));
+    G.xpNext = xpForLevel(G.level);
   }
 }
 
@@ -385,21 +408,33 @@ export function compactEnemies() {
 
 export function renderEnemies() {
   for (const k in pools) pools[k].begin();
+  glowPool.begin();
   const t = G.realT;
+  const pl = G.player;
+  if (pl && !pl.dead && pl.mesh.visible) glowPool.push(pl.x, 0.03, pl.z, 0, 0, 0, 4.5, 1, 4.5, pl.rgb[0] * 0.5, pl.rgb[1] * 0.5, pl.rgb[2] * 0.5);
+  if (G.boss) {
+    for (const pt of G.boss.parts) {
+      if (pt.dead) continue;
+      const c = G.boss.rgb;
+      glowPool.push(pt.x, 0.03, pt.z, 0, 0, 0, pt.r * 4.5, 1, pt.r * 4.5, c[0] * 0.45, c[1] * 0.45, c[2] * 0.45);
+    }
+  }
   for (const e of G.enemies) {
     if (e.dead) continue;
     const T = TYPES[e.type];
     const pool = pools[e.type];
     const sc = e.r / T.r * (e.elite ? 1 : 1);
-    let r = 1;
-    let g = 1;
-    let b = 1;
+    // tint the white material with the type color; brighten on hit
+    let r = T.rgb[0];
+    let g = T.rgb[1];
+    let b = T.rgb[2];
     if (e.flash > 0) {
       r = g = b = 4;
     } else if (e.elite) {
       r = 2.2; g = 1.6; b = 0.4;
     } else if (e.type === 'dasher' && e.state === 1) {
-      r = g = b = 1.5 + Math.sin(t * 40) * 0.8;
+      const k = 1.4 + Math.sin(t * 40) * 0.8;
+      r *= k; g *= k; b *= k;
     }
     let ry = e.rot;
     let rx = e.rot * 0.7;
@@ -412,7 +447,12 @@ export function renderEnemies() {
     } else if (e.type === 'drone') {
       sy = sc * (1 + Math.sin(t * 8 + e.id) * 0.15);
     }
-    pool.push(e.x, 0.6 + (e.type === 'brute' ? 0.4 : 0), e.z, rx, ry, 0, sc, sy, sc, r, g, b);
+    const pop = e.spawnT > 0 ? 1 - Math.pow(e.spawnT / 0.35, 2) : 1;
+    pool.push(e.x, 0.6 + (e.type === 'brute' ? 0.4 : 0), e.z, rx, ry, 0, sc * pop, sy * pop, sc * pop, r, g, b);
+    const gr = e.r * 3.6;
+    const gk = e.elite ? 0.4 : 0.22;
+    const tc = e.elite ? GOLD : T.rgb;
+    glowPool.push(e.x, 0.03, e.z, 0, 0, 0, gr, 1, gr, tc[0] * gk, tc[1] * gk, tc[2] * gk);
   }
   for (const k in pools) pools[k].end();
 
@@ -421,8 +461,10 @@ export function renderEnemies() {
     const pulse = 1.6 + Math.sin(t * 20 + s.x) * 0.5;
     const sc = s.r / 0.32;
     shotPool.push(s.x, 0.6, s.z, t * 3, t * 4, 0, sc, sc, sc, s.c[0] * pulse, s.c[1] * pulse, s.c[2] * pulse);
+    glowPool.push(s.x, 0.03, s.z, 0, 0, 0, 2.2 * sc, 1, 2.2 * sc, s.c[0] * 0.3, s.c[1] * 0.3, s.c[2] * 0.3);
   }
   shotPool.end();
+  glowPool.end();
 
   gemPool.begin();
   for (const g of G.gems) {

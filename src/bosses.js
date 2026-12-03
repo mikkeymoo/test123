@@ -11,11 +11,11 @@ import { toast } from './ui.js';
 import { saveData, checkUnlocks, persist } from './save.js';
 
 export const BOSS_DEFS = [
-  { name: 'Hive Mother', hp: 900, score: 2000, color: '#ff2bd6' },
-  { name: 'Prism Warden', hp: 1700, score: 4000, color: '#7ff9ff' },
-  { name: 'Coil Serpent', hp: 2800, score: 6000, color: '#39ff6a' },
-  { name: 'Void Eye', hp: 4000, score: 8000, color: '#9d5cff' },
-  { name: 'The Queen', hp: 9000, score: 15000, color: '#ffd34d' },
+  { name: 'Hive Mother', hp: 1300, score: 2000, color: '#ff2bd6' },
+  { name: 'Prism Warden', hp: 2800, score: 4000, color: '#7ff9ff' },
+  { name: 'Coil Serpent', hp: 4600, score: 6000, color: '#39ff6a' },
+  { name: 'Void Eye', hp: 7000, score: 8000, color: '#9d5cff' },
+  { name: 'The Queen', hp: 14000, score: 15000, color: '#ffd34d' },
 ];
 
 function glow(hex, e = 0.8) {
@@ -76,12 +76,14 @@ class Lasers {
     }
     if (this.state === 1) this.angle += this.speed * this.dir * dt;
     else if (this.state === 0) this.angle += this.speed * this.dir * dt * 0.25;
+    this.segs = this.state === 1 ? [] : null;
     if (this.state === 2) return;
     const p = G.player;
     for (let i = 0; i < this.n; i++) {
       const a = this.angle + (i / this.n) * Math.PI * 2;
       const x2 = x + Math.cos(a) * this.len;
       const z2 = z + Math.sin(a) * this.len;
+      if (this.segs) this.segs.push([x, z, x2, z2]);
       if (this.state === 0) {
         const k = 1 - this.t / this.charge;
         drawBeam(x, z, x2, z2, 0.12 + k * 0.1, this.rgb, 0.3 + k * 0.5, 0.25);
@@ -89,7 +91,14 @@ class Lasers {
         const fl = 0.9 + Math.random() * 0.25;
         drawBeam(x, z, x2, z2, 0.6 * fl, this.rgb, 0.9, 0.6);
         drawBeam(x, z, x2, z2, 0.18, [1, 1, 1], 1.1, 0.62);
-        if (!p.dead && distToSeg(p.x, p.z, x, z, x2, z2) < 0.35 + p.r * 0.6) hurtPlayer();
+        if (!p.dead && distToSeg(p.x, p.z, x, z, x2, z2) < 0.35 + p.r * 0.6 && hurtPlayer()) {
+          // knock the ship clear of the beam so one hit does not chain into the next
+          const bx = Math.cos(a);
+          const bz = Math.sin(a);
+          const side = (p.x - x) * -bz + (p.z - z) * bx > 0 ? 1 : -1;
+          p.x += -bz * side * 3;
+          p.z += bx * side * 3;
+        }
       }
     }
   }
@@ -276,6 +285,10 @@ function killBoss(boss) {
   G.bossIndex++;
   G.bossesDefeated++;
   toast(`${boss.name.toUpperCase()} DESTROYED`, 'gold', 2600);
+  // reward: a free upgrade pick and an extra reroll
+  G.pendingLevels++;
+  G.rerolls = (G.rerolls || 0) + 1;
+  toast('BOSS REWARD: +1 UPGRADE, +1 REROLL', 'info', 2600);
   const fresh = checkUnlocks({ bosses: G.bossesDefeated, survived: G.t });
   for (const s of fresh) {
     toast(`NEW SHIP: ${s.name.toUpperCase()}`, 'gold', 3200);
@@ -355,15 +368,15 @@ const BUILDERS = [
     const core = part(b, 2.2);
     b.parts.push(core);
     b.orbit = Math.random() * Math.PI * 2;
-    b.lasers = new Lasers(3, 34, [0.5, 1, 1], { charge: 1.4, fire: 4.5, rest: 2.2, speed: 0.6 });
+    b.lasers = new Lasers(3, 15, [0.5, 1, 1], { charge: 1.5, fire: 4.0, rest: 2.6, speed: 0.5 });
     b.lasers.onRest = () => ringBurst(b.x, b.z, 10, 6, b.t, 0, [0.5, 1, 1]);
     b.update = (dt) => {
       const p = G.player;
       b.orbit += dt * 0.25;
-      const tx = p.x + Math.cos(b.orbit) * 9;
-      const tz = p.z + Math.sin(b.orbit) * 9;
-      b.x += (tx - b.x) * Math.min(1, dt * 1.2);
-      b.z += (tz - b.z) * Math.min(1, dt * 1.2);
+      const tx = p.x + Math.cos(b.orbit) * 10;
+      const tz = p.z + Math.sin(b.orbit) * 10;
+      b.x += (tx - b.x) * Math.min(1, dt * 0.7);
+      b.z += (tz - b.z) * Math.min(1, dt * 0.7);
       core.x = b.x;
       core.z = b.z;
       b.lasers.update(dt, b.x, b.z);
@@ -515,7 +528,7 @@ const BUILDERS = [
     b.charge = 0;
     b.cx = 0;
     b.cz = 0;
-    b.lasers = new Lasers(2, 32, [1, 0.8, 0.3], { charge: 1.6, fire: 999, speed: 0.45, always: true });
+    b.lasers = new Lasers(2, 16, [1, 0.8, 0.3], { charge: 1.6, fire: 999, speed: 0.45, always: true });
     b.phase = 1;
     b.update = (dt) => {
       const p = G.player;
@@ -583,12 +596,20 @@ const BUILDERS = [
   },
 ];
 
+const ENRAGE_AT = 80;
 export function updateBoss(dt) {
   const b = G.boss;
   if (!b || b.dead) return;
   b.t += dt;
   if (b.hitFlash > 0) b.hitFlash -= dt;
-  b.update(dt);
+  // a boss left alive too long speeds up all its attacks
+  if (!b.enraged && b.t > ENRAGE_AT) {
+    b.enraged = true;
+    toast(`${b.def.name.toUpperCase()} IS ENRAGED`, 'warn', 2200);
+    sfx('warn');
+    shake(0.6);
+  }
+  b.update(b.enraged ? dt * 1.4 : dt);
   // contact damage
   const p = G.player;
   if (!p.dead) {

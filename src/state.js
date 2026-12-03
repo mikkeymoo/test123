@@ -63,8 +63,12 @@ export function resetRun() {
   G.bomb = 0;
   G.dashCd = 0;
   G.runUnlocks = [];
+  G.rerolls = 2;
+  G.power = 0;
+  G.victoryT = 0;
+  G.bombPulse = 0;
 }
 
 export function xpForLevel(lv) {
-  return Math.round(7 + lv * 4.2 + Math.pow(lv, 1.35));
+  return Math.round(10 + lv * 6 + Math.pow(lv, 1.85));
 }
